@@ -7,6 +7,11 @@ export type ApiClientOptions = {
   getToken?: () => string | undefined;
 };
 
+export type RequestOptions = {
+  /** Abort signal for cancelling in-flight requests, e.g. on tenant switch. */
+  signal?: AbortSignal;
+};
+
 export class ApiClient {
   private readonly fetcher: typeof fetch;
 
@@ -17,25 +22,28 @@ export class ApiClient {
   async get<T>(
     path: string,
     params?: Record<string, string | undefined>,
+    options?: RequestOptions,
   ): Promise<T> {
     const url = new URL(path, this.options.baseUrl);
     Object.entries(params ?? {}).forEach(
       ([key, value]) => value && url.searchParams.set(key, value),
     );
-    return this.request<T>(url.toString(), { method: "GET" });
+    return this.request<T>(url.toString(), { method: "GET" }, options);
   }
 
   async list<T>(
     path: string,
     params?: Record<string, string | undefined>,
+    options?: RequestOptions,
   ): Promise<Page<T>> {
-    return this.get<Page<T>>(path, params);
+    return this.get<Page<T>>(path, params, options);
   }
 
   async post<T>(
     path: string,
     body: unknown,
     idempotencyKey: string,
+    options?: RequestOptions,
   ): Promise<T> {
     return this.request<T>(new URL(path, this.options.baseUrl).toString(), {
       body: JSON.stringify(body),
@@ -44,13 +52,14 @@ export class ApiClient {
         "Idempotency-Key": idempotencyKey,
       },
       method: "POST",
-    });
+    }, options);
   }
 
   async postWithMetadata<T>(
     path: string,
     body: unknown,
     idempotencyKey: string,
+    options?: RequestOptions,
   ): Promise<ApiResponse<T>> {
     return this.requestWithMetadata<T>(new URL(path, this.options.baseUrl).toString(), {
       body: JSON.stringify(body),
@@ -59,19 +68,20 @@ export class ApiClient {
         "Idempotency-Key": idempotencyKey,
       },
       method: "POST",
-    });
+    }, options);
   }
 
-  private async request<T>(url: string, init: RequestInit): Promise<T> {
-    const response = await this.requestWithMetadata<T>(url, init);
+  private async request<T>(url: string, init: RequestInit, options?: RequestOptions): Promise<T> {
+    const response = await this.requestWithMetadata<T>(url, init, options);
     return response.data;
   }
 
-  private async requestWithMetadata<T>(url: string, init: RequestInit): Promise<ApiResponse<T>> {
+  private async requestWithMetadata<T>(url: string, init: RequestInit, options?: RequestOptions): Promise<ApiResponse<T>> {
     const token = this.options.getToken?.();
     const organizationId = this.options.getOrganizationId?.();
     const response = await this.fetcher(url, {
       ...init,
+      ...(options?.signal ? { signal: options.signal } : {}),
       headers: {
         accept: "application/json",
         ...(organizationId
